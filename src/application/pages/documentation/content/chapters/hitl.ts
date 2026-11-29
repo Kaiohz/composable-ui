@@ -70,6 +70,38 @@ const hitl: DocChapter = {
         docLink("/documentation/agents", "Agents"),
         txt(" chapter for how gates are declared)."),
       ],
+      [
+        txt("A decision "),
+        txt("resumes the agent"),
+        txt(
+          " — the POST runs until the whole resumed turn finishes, which can take minutes with sub-agent chains. While it runs every decision surface shows ",
+        ),
+        lbl("Resuming thread…"),
+        txt(" and refuses a second decision for that thread."),
+      ],
+    ),
+
+    sub("Rejections are final"),
+    steps(
+      [
+        txt(
+          "When you reject a gated operation, the agent may not run it and may not get around the refusal by re-attempting it — a retry (a new tool call id, a new sub-agent delegation, different arguments) is ",
+        ),
+        txt("rejected automatically"),
+        txt(" without asking you again."),
+      ],
+      [
+        txt(
+          "If the agent keeps trying after two automatic rejections, the run is terminated with an explicit error instead of looping. Nothing you rejected is ever executed.",
+        ),
+      ],
+      [
+        txt("A rejection binds until you send a "),
+        txt("new message"),
+        txt(
+          " to the thread — fresh instructions re-enable the operation and its gate surfaces again for a new decision.",
+        ),
+      ],
     ),
 
     sub("Keep in mind"),
@@ -80,6 +112,11 @@ const hitl: DocChapter = {
         ),
       ],
       [txt("A decision you submit clears the card instantly — resolved runs never linger.")],
+      [
+        txt(
+          "Gates from agents that no longer exist do not surface: their threads can never be resumed, so there is nothing to decide.",
+        ),
+      ],
       [
         txt("When nothing is parked the page reads "),
         lbl("No pending approvals — all clear"),
