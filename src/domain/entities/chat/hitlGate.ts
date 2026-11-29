@@ -50,3 +50,43 @@ export function deriveHitlGates(threads: readonly Thread[]): HitlGate[] {
   }
   return gates.sort((a, b) => b.parkedAt.localeCompare(a.parkedAt));
 }
+
+/**
+ * Drop gates whose agent no longer exists in the catalog.
+ *
+ * Their threads can never be resumed (the backend cannot rebuild a runner
+ * for a deleted agent), so surfacing them only offers decisions that always
+ * fail. Fail-open: while the catalog has not loaded (or failed to load) every
+ * gate stays visible.
+ */
+export function filterGatesWithExistingAgents(
+  gates: readonly HitlGate[],
+  agents: readonly { name: string }[] | null | undefined,
+): HitlGate[] {
+  if (!agents) return [...gates];
+  const knownAgents = new Set(agents.map((agent) => agent.name));
+  return gates.filter((gate) => knownAgents.has(gate.agentName));
+}
+
+/**
+ * Translate a HITL decision failure into a human-readable message.
+ *
+ * The backend errors are contract-level sentences; the decision surfaces show
+ * the mapped text so the owner understands what happened without knowing the
+ * engine internals. Unknown errors pass through untouched.
+ */
+export function friendlyHitlError(message: string): string {
+  if (/no pending interrupt/i.test(message)) {
+    return "This gate was already decided — the thread is resuming or finished. It will clear on the next refresh.";
+  }
+  if (
+    /unknown tool_call_id/i.test(message) ||
+    /missing decision for .* interrupted tool call/i.test(message)
+  ) {
+    return "The pending gates changed while you were deciding. Refresh the thread and decide again.";
+  }
+  if (/agent config not found in store/i.test(message)) {
+    return "The agent behind this thread no longer exists, so this gate cannot be resumed.";
+  }
+  return message;
+}

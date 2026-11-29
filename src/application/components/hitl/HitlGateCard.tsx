@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Check, ExternalLink, X } from "lucide-react";
+import { AlertTriangle, Check, ExternalLink, Loader2, X } from "lucide-react";
 import { Badge } from "@/application/components/ui/badge";
 import { Button } from "@/application/components/ui/button";
 import { Input } from "@/application/components/ui/input";
 import { useSendMessage } from "@/application/hooks/chat/useSendMessage";
+import { useHitlResuming } from "@/application/stores/useHitlResumingStore";
+import { friendlyHitlError } from "@/domain/entities/chat/hitlGate";
 import type { HitlDecisionInput } from "@/domain/entities/chat/chatRequest";
 import type { HitlGate } from "@/domain/entities/chat/hitlGate";
 
@@ -30,20 +31,14 @@ export default function HitlGateCard({ gate }: Readonly<HitlGateCardProps>) {
   const [isRejecting, setIsRejecting] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const sendMessage = useSendMessage(gate.threadId);
-  const queryClient = useQueryClient();
+  // The decision POST holds until the whole resumed turn finishes (minutes):
+  // the shared resuming mark keeps EVERY surface — this card, the chat panel,
+  // a re-mounted card — locked against a second decision.
+  const isResumingElsewhere = useHitlResuming(gate.threadId);
+  const isResuming = sendMessage.isPending || isResumingElsewhere;
 
-  // The decision resumes the thread, so the gate is resolved the moment the
-  // turn returns — refresh the shared thread list immediately instead of
-  // leaving the approved card visible until the next 30s poll.
   function submitDecisions(decisions: HitlDecisionInput[]) {
-    sendMessage.mutate(
-      { decisions },
-      {
-        onSuccess: () => {
-          void queryClient.invalidateQueries({ queryKey: ["threads"] });
-        },
-      },
-    );
+    sendMessage.mutate({ decisions });
   }
 
   function handleApprove() {
@@ -93,7 +88,7 @@ export default function HitlGateCard({ gate }: Readonly<HitlGateCardProps>) {
           variant="success"
           size="sm"
           onClick={handleApprove}
-          disabled={sendMessage.isPending}
+          disabled={isResuming}
         >
           <Check className="h-3.5 w-3.5" aria-hidden="true" />
           Approve
@@ -103,7 +98,7 @@ export default function HitlGateCard({ gate }: Readonly<HitlGateCardProps>) {
           variant="destructive"
           size="sm"
           onClick={() => setIsRejecting((prev) => !prev)}
-          disabled={sendMessage.isPending}
+          disabled={isResuming}
         >
           <X className="h-3.5 w-3.5" aria-hidden="true" />
           Reject
@@ -113,7 +108,7 @@ export default function HitlGateCard({ gate }: Readonly<HitlGateCardProps>) {
           variant="ghost"
           size="sm"
           onClick={() => setIsReviewing((prev) => !prev)}
-          disabled={sendMessage.isPending}
+          disabled={isResuming}
         >
           Review Data
         </Button>
@@ -125,6 +120,19 @@ export default function HitlGateCard({ gate }: Readonly<HitlGateCardProps>) {
           Open thread
         </Link>
       </div>
+
+      {isResuming && (
+        <div
+          className="flex items-center gap-2 border-t border-border pt-3"
+          role="status"
+          data-od-id="hitl-resuming"
+        >
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-muted" aria-hidden="true" />
+          <span className="font-body text-sm text-muted">
+            Resuming thread… The decision is running — this can take a few minutes.
+          </span>
+        </div>
+      )}
 
       {isRejecting && (
         <div className="flex flex-wrap gap-2 border-t border-border pt-3">
@@ -140,7 +148,7 @@ export default function HitlGateCard({ gate }: Readonly<HitlGateCardProps>) {
             variant="destructive"
             size="sm"
             onClick={handleConfirmReject}
-            disabled={sendMessage.isPending}
+            disabled={isResuming}
           >
             Confirm Reject
           </Button>
@@ -149,7 +157,9 @@ export default function HitlGateCard({ gate }: Readonly<HitlGateCardProps>) {
 
       {sendMessage.isError && sendMessage.error && (
         <div className="border-t border-danger pt-3">
-          <p className="font-mono text-xs text-danger">{sendMessage.error.message}</p>
+          <p className="font-mono text-xs text-danger">
+            {friendlyHitlError(sendMessage.error.message)}
+          </p>
         </div>
       )}
     </div>

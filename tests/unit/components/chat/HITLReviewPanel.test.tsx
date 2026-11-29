@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderWithProviders } from "../../../utils/render";
 import HITLReviewPanel from "@/application/components/chat/HITLReviewPanel";
+import { clearHitlResuming, markHitlResuming } from "@/application/stores/useHitlResumingStore";
 import type { ToolCall } from "@/domain/entities/chat/message";
 
 // ─── Mocked useSendMessage (component-level interaction tests) ──────────────
@@ -29,22 +30,20 @@ vi.mock("@/application/hooks/chat/useSendMessage", () => ({
   }),
 }));
 
-// ─── Assumed UI (for the implementer to align) ───────────────────────────────
-// The new multi-tool-call HITLReviewPanel:
-//   - Renders one decision row per tool call, each showing the tool name and
-//     its args, plus per-call Approve / Reject choice controls and (for reject)
-//     an optional reason input.
-//   - Has a single "Submit" button that fires ONE mutation with
-//     `{ decisions: [...] }` covering every tool call.
-//   - For the single-tool-call case the same flow applies (a list of 1); the
-//     Submit button is still used so the payload is always `{ decisions: [...] }`.
-//   - Displays `sendMessage.error` (the error message text) when the mutation
-//     fails, instead of silently swallowing it.
-// The tests below assert the PAYLOAD contract (the `decisions` array shape)
-// rather than precise DOM click sequences; if the implementer chooses slightly
-// different controls (e.g. a per-call select instead of two buttons) the test
-// selectors may need a minor tweak, but the payload assertions are the source
-// of truth.
+// ─── Contract (direct apply — no Submit button) ──────────────────────────────
+// The HITLReviewPanel applies decisions IMMEDIATELY:
+//   - Single pending tool call: clicking Approve sends the mutation right
+//     away; Reject opens the optional reason input and Confirm Reject sends.
+//   - Multiple pending tool calls: each click records the decision for that
+//     call; the moment EVERY call is decided, ONE mutation fires with
+//     `{ decisions: [...] }` covering all of them (the backend requires a
+//     decision per pending gate). No Submit step, and no silent
+//     default-to-approve for undecided calls.
+//   - While a decision for this thread is in flight on ANY surface (shared
+//     hitlResuming store), the panel shows a resuming state and disables.
+//   - Displays `sendMessage.error` (mapped to a friendly message by the
+//     domain hitlGate helper) when the mutation fails.
+// The tests assert the PAYLOAD contract (the `decisions` array shape).
 
 function resetMockState() {
   mockSendMessageState.isPending = false;
@@ -69,6 +68,7 @@ describe("HITLReviewPanel", () => {
   beforeEach(() => {
     mockSendMessageMutate.mockClear();
     resetMockState();
+    clearHitlResuming("thread-123");
   });
 
   // ─── Multi-tool-call rendering ─────────────────────────────────────────────
@@ -91,8 +91,8 @@ describe("HITLReviewPanel", () => {
     expect(screen.getByText("Unknown tool")).toBeInTheDocument();
   });
 
-  // ─── Single tool call: approve ─────────────────────────────────────────────
-  it("single tool call: approve sends a decisions list of 1", async () => {
+  // ─── Single tool call: direct apply (no Submit button) ─────────────────────
+  it("single tool call: clicking Approve sends the decision immediately", async () => {
     const user = userEvent.setup();
 
     renderWithProviders(<HITLReviewPanel toolCalls={singleToolCall} threadId="thread-123" />);
@@ -100,13 +100,21 @@ describe("HITLReviewPanel", () => {
     // Open the review surface (existing "Review Data" entry point is kept).
     await user.click(screen.getByRole("button", { name: /review data/i }));
 
-    // Choose approve for the single call and submit.
+    // One click on Approve applies the decision — no Submit step.
     await user.click(screen.getByRole("button", { name: /approve/i }));
-    await user.click(screen.getByRole("button", { name: /submit/i }));
 
     expect(mockSendMessageMutate).toHaveBeenCalledWith({
       decisions: [{ tool_call_id: "tc-1", action: "approve" }],
     });
+  });
+
+  it("never renders a Submit button", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<HITLReviewPanel toolCalls={singleToolCall} threadId="thread-123" />);
+
+    await user.click(screen.getByRole("button", { name: /review data/i }));
+
+    expect(screen.queryByRole("button", { name: /submit/i })).not.toBeInTheDocument();
   });
 
   // ─── Single tool call: reject with reason ──────────────────────────────────
@@ -128,31 +136,88 @@ describe("HITLReviewPanel", () => {
     });
   });
 
-  // ─── Multi tool calls: submit sends all decisions ─────────────────────────
-  it("multi tool calls: submit sends all decisions in one mutation", async () => {
+  it("reject without a reason sends a bare reject decision", async () => {
+    const user = userEvent.setup();
+
+    renderWithProviders(<HITLReviewPanel toolCalls={singleToolCall} threadId="thread-123" />);
+
+    await user.click(screen.getByRole("button", { name: /review data/i }));
+    await user.click(screen.getByRole("button", { name: /reject/i }));
+    await user.click(screen.getByRole("button", { name: /confirm reject/i }));
+
+    expect(mockSendMessageMutate).toHaveBeenCalledWith({
+      decisions: [{ tool_call_id: "tc-1", action: "reject" }],
+    });
+  });
+
+  // ─── Multi tool calls: auto-send once every call is decided ────────────────
+  it("multi tool calls: sends all decisions in one mutation once every call is decided", async () => {
     const user = userEvent.setup();
 
     renderWithProviders(<HITLReviewPanel toolCalls={twoToolCalls} threadId="thread-123" />);
 
     await user.click(screen.getByRole("button", { name: /review data/i }));
 
-    // First call: approve.
+    // First call: approve — one decision recorded, the other still pending.
     await user.click(screen.getByRole("button", { name: /approve.*delete/i }));
+    expect(mockSendMessageMutate).not.toHaveBeenCalled();
 
-    // Second call: reject with a reason.
+    // Second call: reject with a reason — recording the last decision
+    // auto-sends the full payload (no Submit button).
     await user.click(screen.getByRole("button", { name: /reject.*write/i }));
     const reasonInput = screen.getByPlaceholderText(/reason for rejection/i);
     await user.type(reasonInput, "Unsafe");
+    await user.click(screen.getByRole("button", { name: /confirm reject/i }));
 
-    // Single Submit sends both decisions in one payload.
-    await user.click(screen.getByRole("button", { name: /submit/i }));
-
+    expect(mockSendMessageMutate).toHaveBeenCalledTimes(1);
     expect(mockSendMessageMutate).toHaveBeenCalledWith({
       decisions: [
         { tool_call_id: "tc-a", action: "approve" },
         { tool_call_id: "tc-b", action: "reject", reason: "Unsafe" },
       ],
     });
+  });
+
+  it("opening the reject reason input sends nothing — only Confirm Reject decides", async () => {
+    const user = userEvent.setup();
+
+    renderWithProviders(<HITLReviewPanel toolCalls={twoToolCalls} threadId="thread-123" />);
+
+    await user.click(screen.getByRole("button", { name: /review data/i }));
+
+    // Reject one call (reason input opens — nothing recorded), approve the
+    // other: every call must be decided, but the reject is NOT confirmed
+    // yet, so nothing may be sent.
+    await user.click(screen.getByRole("button", { name: /reject.*write/i }));
+    await user.click(screen.getByRole("button", { name: /approve.*delete/i }));
+
+    expect(mockSendMessageMutate).not.toHaveBeenCalled();
+    expect(screen.getByPlaceholderText(/reason for rejection/i)).toBeInTheDocument();
+
+    // The owner confirms the rejection — only now does the mutation fire.
+    await user.click(screen.getByRole("button", { name: /confirm reject/i }));
+
+    expect(mockSendMessageMutate).toHaveBeenCalledTimes(1);
+    expect(mockSendMessageMutate).toHaveBeenCalledWith({
+      decisions: [
+        { tool_call_id: "tc-a", action: "approve" },
+        { tool_call_id: "tc-b", action: "reject" },
+      ],
+    });
+  });
+
+  it("disables the decision buttons while a decision is in flight", async () => {
+    const user = userEvent.setup();
+    markHitlResuming("thread-123");
+
+    renderWithProviders(<HITLReviewPanel toolCalls={singleToolCall} threadId="thread-123" />);
+
+    await user.click(screen.getByRole("button", { name: /review data/i }));
+
+    expect(screen.getByRole("button", { name: /approve/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /reject/i })).toBeDisabled();
+
+    clearHitlResuming("thread-123");
   });
 
   // ─── Error display (no longer silent) ─────────────────────────────────────
@@ -164,5 +229,26 @@ describe("HITLReviewPanel", () => {
 
     // The error message must be visible somewhere in the panel (not swallowed).
     expect(screen.getByText(/boom/i)).toBeInTheDocument();
+  });
+
+  it("translates the already-decided error into a friendly message", () => {
+    mockSendMessageState.isError = true;
+    mockSendMessageState.error = new Error(
+      "HITL resume failed: no pending interrupt to resume (nothing to resume) for thread x.",
+    );
+
+    renderWithProviders(<HITLReviewPanel toolCalls={singleToolCall} threadId="thread-123" />);
+
+    expect(screen.getByText(/already decided/i)).toBeInTheDocument();
+  });
+
+  it("shows the resuming state while a decision from another surface is in flight", () => {
+    markHitlResuming("thread-123");
+
+    renderWithProviders(<HITLReviewPanel toolCalls={singleToolCall} threadId="thread-123" />);
+
+    expect(screen.getByText(/resuming/i)).toBeInTheDocument();
+
+    clearHitlResuming("thread-123");
   });
 });

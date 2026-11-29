@@ -34,7 +34,16 @@ vi.mock("@/infrastructure/api/chat/chatApi", () => ({
   },
 }));
 
+// The agentApi adapter is the outbound boundary for the agents catalog —
+// the inbox filters out gates whose agent no longer exists.
+vi.mock("@/infrastructure/api/agent/agentApi", () => ({
+  agentApi: {
+    listAgents: vi.fn(),
+  },
+}));
+
 import { chatApi } from "@/infrastructure/api/chat/chatApi";
+import { agentApi } from "@/infrastructure/api/agent/agentApi";
 
 function createWrapper() {
   const queryClient = new QueryClient({
@@ -61,6 +70,7 @@ const completedMessage = createMessage({
 describe("useHitlGates — derivation contract", () => {
   beforeEach(() => {
     vi.mocked(chatApi.listThreads).mockReset();
+    vi.mocked(agentApi.listAgents).mockReset();
   });
 
   it("derives a gate for a thread whose last message is awaiting_hitl with tool calls", async () => {
@@ -163,6 +173,69 @@ describe("useHitlGates — derivation contract", () => {
     const { result } = renderHook(() => useHitlGates(), { wrapper: createWrapper() });
 
     expect(result.current.isLoading).toBe(true);
+    expect(result.current.data).toHaveLength(0);
+  });
+
+  it("excludes gates whose agent no longer exists in the catalog", async () => {
+    const threads: Thread[] = [
+      createThread({
+        id: "t-live-agent",
+        agent_name: "prospection-orchestrator",
+        messages: [awaitingMessage],
+      }),
+      createThread({
+        id: "t-deleted-agent",
+        agent_name: "data-gouv",
+        messages: [awaitingMessage],
+      }),
+    ];
+    vi.mocked(chatApi.listThreads).mockResolvedValue(threads);
+    vi.mocked(agentApi.listAgents).mockResolvedValue([
+      { name: "prospection-orchestrator" },
+    ] as Awaited<ReturnType<typeof agentApi.listAgents>>);
+
+    const { result } = renderHook(() => useHitlGates(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.data).toHaveLength(1));
+    expect(result.current.data.map((g) => g.threadId)).toEqual(["t-live-agent"]);
+  });
+
+  it("keeps every gate visible while the agents catalog has not loaded (fail-open)", async () => {
+    const threads: Thread[] = [
+      createThread({ id: "t-unknown-yet", agent_name: "data-gouv", messages: [awaitingMessage] }),
+    ];
+    vi.mocked(chatApi.listThreads).mockResolvedValue(threads);
+    vi.mocked(agentApi.listAgents).mockReturnValue(new Promise(() => {}));
+
+    const { result } = renderHook(() => useHitlGates(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.data).toHaveLength(1));
+    expect(result.current.data[0].threadId).toBe("t-unknown-yet");
+  });
+
+  it("keeps every gate visible when the agents catalog query fails (fail-open)", async () => {
+    const threads: Thread[] = [
+      createThread({ id: "t-catalog-down", agent_name: "data-gouv", messages: [awaitingMessage] }),
+    ];
+    vi.mocked(chatApi.listThreads).mockResolvedValue(threads);
+    vi.mocked(agentApi.listAgents).mockRejectedValue(new Error("catalog down"));
+
+    const { result } = renderHook(() => useHitlGates(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.data).toHaveLength(1));
+    expect(result.current.data[0].threadId).toBe("t-catalog-down");
+  });
+
+  it("shows no gates when the catalog is loaded but empty", async () => {
+    const threads: Thread[] = [
+      createThread({ id: "t-no-agents", agent_name: "data-gouv", messages: [awaitingMessage] }),
+    ];
+    vi.mocked(chatApi.listThreads).mockResolvedValue(threads);
+    vi.mocked(agentApi.listAgents).mockResolvedValue([]);
+
+    const { result } = renderHook(() => useHitlGates(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toHaveLength(0);
   });
 });

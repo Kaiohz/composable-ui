@@ -20,6 +20,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderWithProviders } from "../../../utils/render";
 import HitlGateCard from "@/application/components/hitl/HitlGateCard";
+import { clearHitlResuming, markHitlResuming } from "@/application/stores/useHitlResumingStore";
 import type { HitlGate } from "@/domain/entities/chat/hitlGate";
 
 const { mockSendMessageMutate, mockSendMessageState } = vi.hoisted(() => ({
@@ -70,6 +71,7 @@ describe("HitlGateCard", () => {
     mockSendMessageState.isPending = false;
     mockSendMessageState.isError = false;
     mockSendMessageState.error = null;
+    clearHitlResuming("thread-abc-123");
   });
 
   it("renders the agent name, gated tool names and the source badge", () => {
@@ -148,5 +150,37 @@ describe("HitlGateCard", () => {
     renderWithProviders(<HitlGateCard gate={singleGate} />);
 
     expect(screen.getByText(/boom/)).toBeInTheDocument();
+  });
+
+  it("translates the already-decided error into a friendly message", () => {
+    mockSendMessageState.isError = true;
+    mockSendMessageState.error = new Error(
+      "HITL resume failed: no pending interrupt to resume (nothing to resume) for thread x.",
+    );
+    renderWithProviders(<HitlGateCard gate={singleGate} />);
+
+    expect(screen.getByText(/already decided/i)).toBeInTheDocument();
+    expect(screen.queryByText(/no pending interrupt/)).not.toBeInTheDocument();
+  });
+
+  it("translates the deleted-agent error into a friendly message", () => {
+    mockSendMessageState.isError = true;
+    mockSendMessageState.error = new Error("Agent not found: Agent config not found in store: data-gouv");
+    renderWithProviders(<HitlGateCard gate={singleGate} />);
+
+    expect(screen.getByText(/no longer exists/i)).toBeInTheDocument();
+  });
+
+  it("locks the card while a decision for the thread is in flight on any surface", () => {
+    // The mark is owned by the real useSendMessage hook (covered in its own
+    // spec); the card renders the shared state and refuses a second decision.
+    markHitlResuming("thread-abc-123");
+    renderWithProviders(<HitlGateCard gate={singleGate} />);
+
+    expect(screen.getByText(/resuming/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /approve/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /reject/i })).toBeDisabled();
+
+    clearHitlResuming("thread-abc-123");
   });
 });
