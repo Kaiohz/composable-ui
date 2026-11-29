@@ -19,6 +19,10 @@ vi.mock("@/application/pages/SettingsPage", () => ({
   default: () => <div>SettingsPage</div>,
 }));
 
+vi.mock("@/application/pages/HitlPage", () => ({
+  default: () => <div>HitlPage</div>,
+}));
+
 import AppDefault from "@/application/App";
 import { PageFallback } from "@/application/App";
 
@@ -49,5 +53,13 @@ describe("App routing", () => {
     renderWithProviders(<AppDefault />, { initialEntries: ["/settings"] });
 
     expect(screen.getByText("SettingsPage")).toBeInTheDocument();
+  });
+
+  it("renders the /hitl route (pending approvals inbox)", async () => {
+    renderWithProviders(<AppDefault />, { initialEntries: ["/hitl"] });
+
+    // HitlPage is lazy-loaded: await the chunk resolution past the Suspense
+    // fallback.
+    expect(await screen.findByText("HitlPage")).toBeInTheDocument();
   });
 });

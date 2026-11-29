@@ -7,6 +7,7 @@ import {
   Cpu,
   Database,
   FileText,
+  ListChecks,
   LogOut,
   MessagesSquare,
   Server,
@@ -32,6 +33,7 @@ interface NavItem {
 
 const NAV_ITEMS: readonly NavItem[] = [
   { to: "/chat", label: "Threads", icon: MessagesSquare, odId: "nav-orchestration" },
+  { to: "/hitl", label: "HITL", icon: ListChecks, odId: "nav-hitl" },
   { to: "/agents", label: "Agents", icon: Bot, odId: "nav-agents" },
   { to: "/prompts", label: "Prompts", icon: FileText, odId: "nav-prompts" },
   { to: "/models", label: "Models", icon: Cpu, odId: "nav-models" },
