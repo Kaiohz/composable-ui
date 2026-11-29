@@ -2,9 +2,10 @@ import { renderHook, waitFor, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { useSendMessage } from "@/application/hooks/chat/useSendMessage";
+import { useHitlResuming, clearHitlResuming } from "@/application/stores/useHitlResumingStore";
 import { chatApi } from "@/infrastructure/api/chat/chatApi";
 import { createMessage } from "../../../fixtures/external";
-import { MessageRole } from "@/domain/entities/chat/message";
+import { MessageRole, type Message } from "@/domain/entities/chat/message";
 import type { ReactNode } from "react";
 
 vi.mock("@/infrastructure/api/chat/chatApi", () => ({
@@ -37,6 +38,7 @@ function createWrapper() {
 describe("useSendMessage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearHitlResuming("thread-123");
   });
 
   it("calls chatApi.sendMessage with threadId and request", async () => {
@@ -157,5 +159,94 @@ describe("useSendMessage", () => {
         { tool_call_id: "tc-2", action: "reject", reason: "Too risky" },
       ],
     });
+  });
+
+  // ─── HITL resuming lifecycle (reject finality UX) ───────────────────────────
+  // A decisions POST holds until the whole resumed turn finishes (minutes).
+  // The hook marks the thread in the shared hitlResuming store while the
+  // POST is in flight so EVERY decision surface (inbox card, chat panel)
+  // locks — a second POST would fail with "no pending interrupt".
+  it("marks the thread as resuming while a decisions POST is in flight and clears it on settle", async () => {
+    let resolvePost: (value: Message) => void = () => {};
+    vi.mocked(chatApi.sendMessage).mockReturnValue(
+      new Promise<Message>((resolve) => {
+        resolvePost = resolve;
+      }),
+    );
+    const { wrapper } = createWrapper();
+
+    const { result } = renderHook(() => useSendMessage("thread-123"), { wrapper });
+    const { result: resuming } = renderHook(() => useHitlResuming("thread-123"), { wrapper });
+
+    act(() => {
+      result.current.mutate({ decisions: [{ tool_call_id: "tc-1", action: "approve" }] });
+    });
+
+    expect(resuming.current).toBe(true);
+
+    await act(async () => {
+      resolvePost(createMessage({ role: MessageRole.AI, content: "Done" }));
+    });
+
+    expect(resuming.current).toBe(false);
+  });
+
+  it("never marks the thread as resuming for a plain message", async () => {
+    let resolvePost: (value: Message) => void = () => {};
+    vi.mocked(chatApi.sendMessage).mockReturnValue(
+      new Promise<Message>((resolve) => {
+        resolvePost = resolve;
+      }),
+    );
+    const { wrapper } = createWrapper();
+
+    const { result } = renderHook(() => useSendMessage("thread-123"), { wrapper });
+    const { result: resuming } = renderHook(() => useHitlResuming("thread-123"), { wrapper });
+
+    act(() => {
+      result.current.mutate({ message: "Hello" });
+    });
+
+    expect(resuming.current).toBe(false);
+
+    await act(async () => {
+      resolvePost(createMessage({ role: MessageRole.AI, content: "Done" }));
+    });
+  });
+
+  it("clears the resuming mark when the decisions POST fails", async () => {
+    vi.mocked(chatApi.sendMessage).mockRejectedValue(new Error("boom"));
+    const { wrapper } = createWrapper();
+
+    const { result } = renderHook(() => useSendMessage("thread-123"), { wrapper });
+    const { result: resuming } = renderHook(() => useHitlResuming("thread-123"), { wrapper });
+
+    act(() => {
+      result.current.mutate({ decisions: [{ tool_call_id: "tc-1", action: "approve" }] });
+    });
+
+    expect(resuming.current).toBe(true);
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(resuming.current).toBe(false);
+  });
+
+  it("invalidates the ['threads'] query when a decisions POST succeeds (inbox refresh)", async () => {
+    const mockResponse = createMessage({
+      role: MessageRole.AI,
+      content: "Done",
+    });
+    vi.mocked(chatApi.sendMessage).mockResolvedValue(mockResponse);
+    const { wrapper, queryClient } = createWrapper();
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    const { result } = renderHook(() => useSendMessage("thread-123"), { wrapper });
+
+    act(() => {
+      result.current.mutate({ decisions: [{ tool_call_id: "tc-1", action: "approve" }] });
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["threads"] });
   });
 });
