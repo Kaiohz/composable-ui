@@ -13,6 +13,7 @@ const PromptsPage = lazy(() => import("@/application/pages/PromptsPage"));
 const ModelsPage = lazy(() => import("@/application/pages/ModelsPage"));
 const CronsPage = lazy(() => import("@/application/pages/CronsPage"));
 const TracesPage = lazy(() => import("@/application/pages/TracesPage"));
+const HitlPage = lazy(() => import("@/application/pages/HitlPage"));
 const DocumentationPage = lazy(() => import("@/application/pages/documentation/DocumentationPage"));
 
 function PageFallback() {
@@ -34,6 +35,7 @@ function App() {
       <Route path="/models" element={<ModelsPage />} />
       <Route path="/crons" element={<CronsPage />} />
       <Route path="/traces/:threadId?" element={<TracesPage />} />
+      <Route path="/hitl" element={<HitlPage />} />
       <Route path="/chat/:threadId?" element={<ChatPage />} />
       <Route path="/rag" element={<RagPage />} />
       <Route path="/skills" element={<SkillsPage />} />

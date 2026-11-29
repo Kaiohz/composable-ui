@@ -44,7 +44,9 @@ export function SkillPillMultiSelect({
   const options = useMemo<PillMultiSelectOption[]>(() => {
     return skillPaths.map((path, index) => {
       const file = fileResults[index]?.data;
-      const dir = path.replace(/\/SKILL\.md$/, "");
+      // Canonical config format: the backend skill loader resolves
+      // "skills/<name>/" (NO leading slash) — store paths carry one.
+      const dir = path.replace(/\/SKILL\.md$/, "").replace(/^\//, "");
       const name = file ? parseFrontmatter(file.content).data.name : null;
       return {
         value: `${dir}/`,
@@ -54,10 +56,17 @@ export function SkillPillMultiSelect({
     });
   }, [skillPaths, fileResults]);
 
+  // Agent configs written before the canonical format may carry a leading
+  // slash; normalize before matching so both formats display.
+  const normalizedSelected = useMemo(
+    () => selected.map((value) => value.replace(/^\//, "")),
+    [selected],
+  );
+
   return (
     <PillMultiSelect
       options={options}
-      selected={selected}
+      selected={normalizedSelected}
       onChange={onChange}
       readOnly={readOnly}
       emptyMessage="No skills found. Create skills in the Skills page first."

@@ -6,6 +6,7 @@ import prompts from "./chapters/prompts";
 import models from "./chapters/models";
 import crons from "./chapters/crons";
 import traces from "./chapters/traces";
+import hitl from "./chapters/hitl";
 import skills from "./chapters/skills";
 import memories from "./chapters/memories";
 import ragStorage from "./chapters/ragStorage";
@@ -25,6 +26,7 @@ export const DOC_CHAPTERS: readonly DocChapter[] = [
   models,
   crons,
   traces,
+  hitl,
   skills,
   memories,
   ragStorage,
