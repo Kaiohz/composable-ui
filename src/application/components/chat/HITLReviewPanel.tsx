@@ -1,8 +1,11 @@
-import { useState } from "react";
-import { AlertTriangle, Check, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { AlertTriangle, Check, Loader2, X } from "lucide-react";
+import { Badge } from "@/application/components/ui/badge";
 import { Button } from "@/application/components/ui/button";
 import { Input } from "@/application/components/ui/input";
 import { useSendMessage } from "@/application/hooks/chat/useSendMessage";
+import { useHitlResuming } from "@/application/stores/useHitlResumingStore";
+import { friendlyHitlError } from "@/domain/entities/chat/hitlGate";
 import type { ToolCall } from "@/domain/entities/chat/message";
 import type { HitlDecisionInput } from "@/domain/entities/chat/chatRequest";
 
@@ -17,18 +20,20 @@ interface ToolDecisionRowProps {
   toolCall: ToolCall;
   isRejecting: boolean;
   rejectReason: string;
-  isPending: boolean;
+  isDecided: boolean;
+  isLocked: boolean;
   onApprove: (id: string) => void;
   onReject: (id: string) => void;
   onReasonChange: (id: string, reason: string) => void;
-  onConfirmReject: () => void;
+  onConfirmReject: (id: string) => void;
 }
 
 function ToolDecisionRow({
   toolCall,
   isRejecting,
   rejectReason,
-  isPending,
+  isDecided,
+  isLocked,
   onApprove,
   onReject,
   onReasonChange,
@@ -50,7 +55,7 @@ function ToolDecisionRow({
           variant="success"
           size="sm"
           onClick={() => onApprove(toolCall.id)}
-          disabled={isPending}
+          disabled={isLocked}
         >
           <Check className="h-3.5 w-3.5" />
           Approve {toolCall.name}
@@ -60,11 +65,12 @@ function ToolDecisionRow({
           variant="destructive"
           size="sm"
           onClick={() => onReject(toolCall.id)}
-          disabled={isPending}
+          disabled={isLocked}
         >
           <X className="h-3.5 w-3.5" />
           Reject {toolCall.name}
         </Button>
+        {isDecided && !isRejecting && <Badge variant="default">decision recorded</Badge>}
       </div>
       {isRejecting && (
         <div className="flex flex-wrap gap-2 border-t border-border p-3">
@@ -79,8 +85,8 @@ function ToolDecisionRow({
             type="button"
             variant="destructive"
             size="sm"
-            onClick={onConfirmReject}
-            disabled={isPending}
+            onClick={() => onConfirmReject(toolCall.id)}
+            disabled={isLocked}
           >
             Confirm Reject
           </Button>
@@ -90,46 +96,82 @@ function ToolDecisionRow({
   );
 }
 
+/**
+ * Direct-apply HITL decisions — no Submit step.
+ *
+ * Single pending tool call: one click sends the decision immediately.
+ * Multiple pending tool calls: each click records that call's decision; the
+ * moment every call is decided, ONE mutation fires with the full decisions
+ * payload (the backend requires a decision per pending gate, so a partial
+ * submit is impossible and nothing is silently defaulted to approve).
+ *
+ * A Reject is only recorded on Confirm Reject — opening the reason input
+ * must never send anything (the owner may still change their mind).
+ */
 export default function HITLReviewPanel({ toolCalls, threadId }: Readonly<HITLReviewPanelProps>) {
   const [isReviewing, setIsReviewing] = useState(false);
   const [decisions, setDecisions] = useState<Record<string, DecisionAction>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const sendMessage = useSendMessage(threadId);
+  // Shared across surfaces: while a decision POST for this thread is in
+  // flight anywhere (the /hitl inbox card included), lock this panel too.
+  const isResumingElsewhere = useHitlResuming(threadId);
+  const isResuming = sendMessage.isPending || isResumingElsewhere;
+  // Canonical record — refs avoid the stale-closure lost-update hazard when
+  // decisions are recorded across several handlers in one render cycle.
+  const decisionsRef = useRef<Record<string, DecisionAction>>({});
+  const reasonsRef = useRef<Record<string, string>>({});
 
-  function handleApprove(id: string) {
-    setDecisions((prev) => ({ ...prev, [id]: "approve" }));
+  function submitDecisions(decisionsPayload: HitlDecisionInput[]) {
+    sendMessage.mutate({ decisions: decisionsPayload });
+    setIsReviewing(false);
+    decisionsRef.current = {};
+    reasonsRef.current = {};
+    setDecisions({});
+    setReasons({});
     setRejectingId(null);
   }
 
+  function buildDecision(id: string, action: DecisionAction): HitlDecisionInput {
+    if (action === "reject") {
+      const reason = reasonsRef.current[id];
+      if (reason) {
+        return { tool_call_id: id, action: "reject", reason };
+      }
+      return { tool_call_id: id, action: "reject" };
+    }
+    return { tool_call_id: id, action: "approve" };
+  }
+
+  function recordDecision(id: string, action: DecisionAction) {
+    decisionsRef.current = { ...decisionsRef.current, [id]: action };
+    setDecisions(decisionsRef.current);
+    // Auto-send the full payload as soon as every pending tool call carries
+    // a recorded decision (single call included).
+    if (toolCalls.length > 0 && toolCalls.every((tc) => decisionsRef.current[tc.id])) {
+      submitDecisions(toolCalls.map((tc) => buildDecision(tc.id, decisionsRef.current[tc.id])));
+    }
+  }
+
+  function handleApprove(id: string) {
+    // Records and possibly auto-sends; never touches another row's open
+    // reject-reason input (each row owns its confirming state).
+    recordDecision(id, "approve");
+  }
+
   function handleReject(id: string) {
-    setDecisions((prev) => ({ ...prev, [id]: "reject" }));
+    // Opening the reason input records nothing — Confirm Reject does.
     setRejectingId(id);
   }
 
   function handleReasonChange(id: string, reason: string) {
-    setReasons((prev) => ({ ...prev, [id]: reason }));
+    reasonsRef.current = { ...reasonsRef.current, [id]: reason };
+    setReasons(reasonsRef.current);
   }
 
-  function buildDecisions(): HitlDecisionInput[] {
-    return toolCalls.map((tc) => {
-      const action = decisions[tc.id] ?? "approve";
-      if (action === "reject") {
-        const reason = reasons[tc.id];
-        if (reason) {
-          return { tool_call_id: tc.id, action: "reject", reason };
-        }
-        return { tool_call_id: tc.id, action: "reject" };
-      }
-      return { tool_call_id: tc.id, action: "approve" };
-    });
-  }
-
-  function handleSubmit() {
-    sendMessage.mutate({ decisions: buildDecisions() });
-    setIsReviewing(false);
-    setDecisions({});
-    setReasons({});
+  function handleConfirmReject(id: string) {
+    recordDecision(id, "reject");
     setRejectingId(null);
   }
 
@@ -157,11 +199,12 @@ export default function HITLReviewPanel({ toolCalls, threadId }: Readonly<HITLRe
               toolCall={tc}
               isRejecting={rejectingId === tc.id}
               rejectReason={reasons[tc.id] ?? ""}
-              isPending={sendMessage.isPending}
+              isDecided={Boolean(decisions[tc.id])}
+              isLocked={isResuming}
               onApprove={handleApprove}
               onReject={handleReject}
               onReasonChange={handleReasonChange}
-              onConfirmReject={handleSubmit}
+              onConfirmReject={handleConfirmReject}
             />
           ))}
         </>
@@ -181,23 +224,24 @@ export default function HITLReviewPanel({ toolCalls, threadId }: Readonly<HITLRe
         </div>
       )}
 
-      {sendMessage.isError && sendMessage.error && (
-        <div className="border-t border-danger p-3">
-          <p className="font-mono text-xs text-danger">{sendMessage.error.message}</p>
+      {isResuming && (
+        <div
+          className="flex items-center gap-2 border-t border-border p-3"
+          role="status"
+          data-od-id="hitl-resuming"
+        >
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-muted" aria-hidden="true" />
+          <span className="font-body text-sm text-muted">
+            Resuming thread… The decision is running — this can take a few minutes.
+          </span>
         </div>
       )}
 
-      {isReviewing && hasToolCalls && (
-        <div className="border-t border-border p-3">
-          <Button
-            type="button"
-            variant="default"
-            size="sm"
-            onClick={handleSubmit}
-            disabled={sendMessage.isPending}
-          >
-            Submit
-          </Button>
+      {sendMessage.isError && sendMessage.error && (
+        <div className="border-t border-danger p-3">
+          <p className="font-mono text-xs text-danger">
+            {friendlyHitlError(sendMessage.error.message)}
+          </p>
         </div>
       )}
     </div>
