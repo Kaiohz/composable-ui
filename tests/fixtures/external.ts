@@ -112,3 +112,30 @@ export function createThreadHistory(overrides: Partial<ThreadHistory> = {}): Thr
     ...overrides,
   };
 }
+import type { ToolCallRow } from "@/domain/entities/chat/toolCall";
+import type { ToolCallStatus } from "@/domain/entities/chat/toolCall";
+
+export function createToolCallRows(
+  definitions: Array<
+    Partial<ToolCallRow> & {
+      id: string;
+      name: string;
+      status: ToolCallStatus;
+      result_summary?: string | null;
+      source?: string | null;
+    }
+  >,
+): ToolCallRow[] {
+  return definitions.map((definition, index) => ({
+    thread_id: "thread-123",
+    turn_id: "turn-1",
+    args: {},
+    result_event_id: null,
+    error: null,
+    decided_at: null,
+    created_at: `2026-11-30T10:0${index}:00Z`,
+    result_summary: null,
+    source: null,
+    ...definition,
+  }));
+}

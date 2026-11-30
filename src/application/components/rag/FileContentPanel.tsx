@@ -44,7 +44,9 @@ function isLegacyTable(value: MarkdownTable | LegacyTable): value is LegacyTable
 function normalizeTables(
   tables: TablesInput,
 ):
-  { kind: "markdown"; tables: MarkdownTable[] } | { kind: "legacy"; tables: LegacyTable[] } | null {
+  | { kind: "markdown"; tables: MarkdownTable[] }
+  | { kind: "legacy"; tables: LegacyTable[] }
+  | null {
   if (tables === null) return null;
   if (tables.length === 0) return { kind: "markdown", tables: [] };
   return isLegacyTable(tables[0])

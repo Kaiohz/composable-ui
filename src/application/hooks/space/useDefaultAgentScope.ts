@@ -1,9 +1,7 @@
 import { useEffect } from "react";
 import { useSpaces } from "@/application/hooks/space/useSpaces";
 import { useAgents } from "@/application/hooks/agent/useAgents";
-import {
-  buildSpaceOptions,
-} from "@/domain/entities/space/spaceOptions";
+import { buildSpaceOptions } from "@/domain/entities/space/spaceOptions";
 import { PERSONAL_SLUG } from "@/domain/entities/space/spaceRecord";
 
 /**
@@ -22,10 +20,7 @@ export function useDefaultAgentScope(
 
   useEffect(() => {
     if (current !== PERSONAL_SLUG) return;
-    const first = buildSpaceOptions(
-      spacesQuery.data ?? [],
-      agentsQuery.data,
-    )[0];
+    const first = buildSpaceOptions(spacesQuery.data ?? [], agentsQuery.data)[0];
     if (first) onChange(first.slug);
   }, [current, spacesQuery.data, agentsQuery.data, onChange]);
 

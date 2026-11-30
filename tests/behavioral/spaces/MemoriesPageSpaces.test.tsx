@@ -97,10 +97,7 @@ describe("MemoriesPage space selector header bar (REQ-022)", () => {
     await findByText("assistant-prefs.md");
     expect(getSpaceTrigger()).toHaveTextContent("composable-ai-assistant");
 
-    const { listings, previews } = lastListingRequestsBy(
-      net,
-      "/memories/composable-ai-assistant/",
-    );
+    const { listings, previews } = lastListingRequestsBy(net, "/memories/composable-ai-assistant/");
     expect(
       listings.length,
       "useStoreFiles must list the default agent's namespace",
@@ -109,7 +106,9 @@ describe("MemoriesPage space selector header bar (REQ-022)", () => {
 
     const user = userEvent.setup();
     await user.click(getSpaceTrigger());
-    expect(await screen.findByRole("option", { name: /composable-ai-assistant/i })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("option", { name: /composable-ai-assistant/i }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /personal/i })).toBeNull();
   });
 

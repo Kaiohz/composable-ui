@@ -28,12 +28,16 @@ interface PdfPreviewDialogProps {
 }
 
 type PdfPreviewStatus =
-  { kind: "loading" } | { kind: "ready"; file: string } | { kind: "error"; message: string };
+  | { kind: "loading" }
+  | { kind: "ready"; file: string }
+  | { kind: "error"; message: string };
 
 type PdfCanvasComponent = ComponentType<{ file: string }>;
 
 type FetchOutcome =
-  { kind: "ok"; content: string } | { kind: "miss" } | { kind: "error"; message: string };
+  | { kind: "ok"; content: string }
+  | { kind: "miss" }
+  | { kind: "error"; message: string };
 
 const NOT_FOUND_MESSAGE =
   "PDF not found (404): this document no longer exists in your store — it may have been deleted with its thread.";

@@ -5,9 +5,7 @@ import type { InternalAxiosRequestConfig } from "axios";
 import { renderWithProviders } from "../../../utils/render";
 import { CreateMcpServerDialog } from "@/application/components/mcpServer/CreateMcpServerDialog";
 import { McpTransportType } from "@/domain/entities/agent/mcpServerConfig";
-import type {
-  RegisteredMcpServer,
-} from "@/domain/entities/mcpServer/registeredMcpServer";
+import type { RegisteredMcpServer } from "@/domain/entities/mcpServer/registeredMcpServer";
 import { mcpApiClient } from "@/infrastructure/api/mcpAxiosInstance";
 
 /**
@@ -133,12 +131,9 @@ function installMcpAdapter(options: { validateStatus?: number; validateDetail?: 
 
 const findCreate = () =>
   requests.find((r) => r.method === "post" && r.url.endsWith("/api/v1/mcp/servers"));
-const findValidate = () =>
-  requests.find((r) => r.method === "post" && r.url.endsWith("/validate"));
+const findValidate = () => requests.find((r) => r.method === "post" && r.url.endsWith("/validate"));
 const findUpdate = () =>
-  requests.find(
-    (r) => r.method === "put" && r.url.startsWith("/api/v1/mcp/servers/"),
-  );
+  requests.find((r) => r.method === "put" && r.url.startsWith("/api/v1/mcp/servers/"));
 function getAuthSelect() {
   return screen.getByRole("combobox", { name: /authentication/i });
 }
@@ -156,9 +151,7 @@ async function selectAuthMode(user: ReturnType<typeof userEvent.setup>, mode: "o
  */
 async function confirmAuthModeSwitch(user: ReturnType<typeof userEvent.setup>) {
   const confirmDialog = await screen.findByRole("alertdialog");
-  await user.click(
-    within(confirmDialog).getByRole("button", { name: /switch mode/i }),
-  );
+  await user.click(within(confirmDialog).getByRole("button", { name: /switch mode/i }));
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
 }
 
@@ -341,7 +334,8 @@ describe("CreateMcpServerDialog", () => {
       expect(screen.queryByText(/^env$/i)).not.toBeInTheDocument();
     });
 
-    it("shows url + headers + env again when switching back to External", async () => {      const user = userEvent.setup();
+    it("shows url + headers + env again when switching back to External", async () => {
+      const user = userEvent.setup();
       renderWithProviders(<CreateMcpServerDialog open={true} onOpenChange={vi.fn()} />);
 
       await user.click(screen.getByRole("combobox", { name: /type/i }));
@@ -551,11 +545,7 @@ describe("CreateMcpServerDialog", () => {
         } as const;
 
         renderWithProviders(
-          <CreateMcpServerDialog
-            open={true}
-            onOpenChange={vi.fn()}
-            editServer={userTokenServer}
-          />,
+          <CreateMcpServerDialog open={true} onOpenChange={vi.fn()} editServer={userTokenServer} />,
         );
 
         expect(getAuthSelect()).toHaveTextContent(/oauth2/i);
@@ -564,11 +554,7 @@ describe("CreateMcpServerDialog", () => {
 
       it("selects the API key mode for a headers server", () => {
         renderWithProviders(
-          <CreateMcpServerDialog
-            open={true}
-            onOpenChange={vi.fn()}
-            editServer={MASKED_SERVER}
-          />,
+          <CreateMcpServerDialog open={true} onOpenChange={vi.fn()} editServer={MASKED_SERVER} />,
         );
 
         expect(getAuthSelect()).toHaveTextContent(/api key/i);
@@ -582,11 +568,7 @@ describe("CreateMcpServerDialog", () => {
         } as const;
 
         renderWithProviders(
-          <CreateMcpServerDialog
-            open={true}
-            onOpenChange={vi.fn()}
-            editServer={userTokenServer}
-          />,
+          <CreateMcpServerDialog open={true} onOpenChange={vi.fn()} editServer={userTokenServer} />,
         );
 
         await user.click(screen.getByRole("button", { name: /save|create|submit/i }));
@@ -772,26 +754,21 @@ describe("CreateMcpServerDialog", () => {
   describe("edit dialog secrets (REQ-016)", () => {
     it("shows the masked placeholder on secret fields instead of plaintext", () => {
       renderWithProviders(
-        <CreateMcpServerDialog
-          open={true}
-          onOpenChange={vi.fn()}
-          editServer={MASKED_SERVER}
-        />,
+        <CreateMcpServerDialog open={true} onOpenChange={vi.fn()} editServer={MASKED_SERVER} />,
       );
 
       const headersValue = screen.getByLabelText(/headers value/i);
-      expect(headersValue).toHaveAttribute("placeholder", expect.stringMatching(/leave empty to keep/i));
+      expect(headersValue).toHaveAttribute(
+        "placeholder",
+        expect.stringMatching(/leave empty to keep/i),
+      );
     });
 
     it("submits untouched secret fields as unspecified (keys omitted) so the partial update preserves them", async () => {
       const user = userEvent.setup();
 
       renderWithProviders(
-        <CreateMcpServerDialog
-          open={true}
-          onOpenChange={vi.fn()}
-          editServer={MASKED_SERVER}
-        />,
+        <CreateMcpServerDialog open={true} onOpenChange={vi.fn()} editServer={MASKED_SERVER} />,
       );
 
       await user.click(screen.getByRole("button", { name: /save|create|submit/i }));
@@ -813,11 +790,7 @@ describe("CreateMcpServerDialog", () => {
       const user = userEvent.setup();
 
       renderWithProviders(
-        <CreateMcpServerDialog
-          open={true}
-          onOpenChange={vi.fn()}
-          editServer={MASKED_SERVER}
-        />,
+        <CreateMcpServerDialog open={true} onOpenChange={vi.fn()} editServer={MASKED_SERVER} />,
       );
 
       await user.type(screen.getByLabelText(/headers key/i), "X-API-Key");
