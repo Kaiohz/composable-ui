@@ -7,8 +7,7 @@ import { TraceEventType } from "@/domain/entities/chat/traceEvent";
 import StatusBadge from "@/application/components/shared/StatusBadge";
 import HITLReviewPanel from "@/application/components/chat/HITLReviewPanel";
 import ThinkingBlock from "@/application/components/chat/ThinkingBlock";
-import ToolCallBadge from "@/application/components/chat/ToolCallBadge";
-import ToolResultBlock from "@/application/components/chat/ToolResultBlock";
+import ToolCallGroup from "@/application/components/chat/ToolCallGroup";
 import SubagentPanel from "@/application/components/chat/SubagentPanel";
 import StructuredResponseCard from "@/application/components/chat/StructuredResponseCard";
 import { MARKDOWN_PROSE_CLASSES } from "@/application/components/chat/markdownStyles";
@@ -114,14 +113,15 @@ function ChatMessageImpl({
 
   const subagentTimelines = useMemo(() => (events ? buildSubagentTimelines(events) : []), [events]);
   const parentThinkingText = useMemo(() => (events ? parentThinking(events) : ""), [events]);
-  const parentTools = useMemo(
-    () => (events ? parentToolEvents(events) : { toolCalls: [], toolResults: [] }),
+  const parentToolCalls = useMemo(
+    () => (events ? parentToolEvents(events).toolCalls : []),
     [events],
   );
   const hitlDecisionEvents = useMemo(
     () => (events ? events.filter((e) => e.type === TraceEventType.HITL_DECISION) : []),
     [events],
   );
+  const hasParentTools = parentToolCalls.length > 0;
   // History attachments (REQ-070): stored images are resolved from the
   // LangGraph store (REQ-027); documents render as plain metadata chips.
   const resolvedImages = useStoredAttachmentImages(threadId, message.attachments);
@@ -228,23 +228,16 @@ function ChatMessageImpl({
                 );
               })}
 
-              {parentTools.toolCalls.map((call) => (
-                <ToolCallBadge
-                  key={call.id}
-                  name={call.name ?? "unknown"}
-                  args={call.content}
-                  source={null}
+              {hasParentTools && (
+                <ToolCallGroup
+                  threadId={threadId}
+                  turnId={message.turn_id}
+                  toolCallEvents={parentToolCalls}
                 />
-              ))}
-              {parentTools.toolResults.map((result) => (
-                <ToolResultBlock
-                  key={result.id}
-                  name={result.name}
-                  content={result.content}
-                  source={null}
-                />
-              ))}
-
+              )}
+              {/* Results NOT already surfaced by the collapsed group stay
+                  visible for calls whose announcement was never streamed
+                  (legacy turns) — the group fetches rows by turn id. */}
               {subagentTimelines.map((sub) => (
                 <SubagentPanel
                   key={sub.name}

@@ -132,14 +132,13 @@ describe("RagPage space selector header bar (REQ-021)", () => {
         req.query.prefix === ROOT_PREFIX &&
         req.headers["x-composable-agent"] === DEFAULT_SCOPE_HEADER,
     );
-    expect(
-      scopedFolders,
-      "folder listing must carry the default agent scope header",
-    ).toBeDefined();
+    expect(scopedFolders, "folder listing must carry the default agent scope header").toBeDefined();
 
     const user = userEvent.setup();
     await user.click(getSpaceTrigger());
-    expect(await screen.findByRole("option", { name: /composable-ai-assistant/i })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("option", { name: /composable-ai-assistant/i }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /personal/i })).toBeNull();
   });
 

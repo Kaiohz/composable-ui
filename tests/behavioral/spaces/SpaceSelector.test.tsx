@@ -99,9 +99,7 @@ describe("SpaceSelector (REQ-026 — one shared, design-system-compliant compone
 
   it("renders an accessible select with data-od-id='space-selector' and shows the selected space", async () => {
     stubSpaces();
-    renderWithProviders(
-      <SpaceSelector value="composable-ai-assistant" onChange={() => {}} />,
-    );
+    renderWithProviders(<SpaceSelector value="composable-ai-assistant" onChange={() => {}} />);
 
     const trigger = await screen.findByRole("combobox", { name: /space/i });
     expectWiredDataOdId(trigger);
@@ -110,9 +108,7 @@ describe("SpaceSelector (REQ-026 — one shared, design-system-compliant compone
 
   it("shows every real space in the required order: builtin agents first, external scopes last — NO Personal entry", async () => {
     stubSpaces();
-    renderWithProviders(
-      <SpaceSelector value="composable-ai-assistant" onChange={() => {}} />,
-    );
+    renderWithProviders(<SpaceSelector value="composable-ai-assistant" onChange={() => {}} />);
 
     const labels = await listboxLabels(EXPECTED_SPACE_LABELS.length);
 

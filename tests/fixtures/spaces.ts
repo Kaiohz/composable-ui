@@ -184,8 +184,14 @@ export const MEMORIES_BY_PREFIX: Record<string, MemoriesContent> = {
       "/memories/composable-ai-assistant/assistant-log.md",
     ],
     previews: [
-      { path: "/memories/composable-ai-assistant/assistant-prefs.md", preview: "Assistant prefs preview" },
-      { path: "/memories/composable-ai-assistant/assistant-log.md", preview: "Assistant log preview" },
+      {
+        path: "/memories/composable-ai-assistant/assistant-prefs.md",
+        preview: "Assistant prefs preview",
+      },
+      {
+        path: "/memories/composable-ai-assistant/assistant-log.md",
+        preview: "Assistant log preview",
+      },
     ],
   },
   "/memories/agent-zeta/": {

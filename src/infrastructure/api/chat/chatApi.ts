@@ -3,7 +3,8 @@ import type { Message } from "@/domain/entities/chat/message";
 import type { Thread } from "@/domain/entities/chat/thread";
 import type { TraceEvent, ThreadHistory } from "@/domain/entities/chat/traceEvent";
 import { TraceEventType } from "@/domain/entities/chat/traceEvent";
-import type { IChatPort } from "@/domain/ports/chat/chatPort";
+import type { ToolCallRow } from "@/domain/entities/chat/toolCall";
+import type { IChatPort, ToolCallListParams } from "@/domain/ports/chat/chatPort";
 import { apiClient } from "@/infrastructure/api/axiosInstance";
 import { configRepository } from "@/infrastructure/config/configRepositoryInstance";
 import { redirectToSignIn } from "@/infrastructure/auth/oauth2Redirect";
@@ -58,6 +59,30 @@ export const chatApi: IChatPort = {
 
   async getThreadHistory(threadId: string): Promise<ThreadHistory> {
     const response = await apiClient.get<ThreadHistory>(`/api/v1/threads/${threadId}/history`);
+    return response.data;
+  },
+
+  async listToolCalls(threadId: string, params?: ToolCallListParams): Promise<ToolCallRow[]> {
+    const response = await apiClient.get<ToolCallRow[]>(`/api/v1/threads/${threadId}/tool-calls`, {
+      params: params ?? undefined,
+    });
+    return response.data;
+  },
+
+  async getPendingHitl(threadId: string): Promise<ToolCallRow[]> {
+    const response = await apiClient.get<ToolCallRow[]>(`/api/v1/threads/${threadId}/hitl/pending`);
+    return response.data;
+  },
+
+  async getToolCall(
+    threadId: string,
+    toolCallId: string,
+    includeResult = false,
+  ): Promise<ToolCallRow & { result?: string | null }> {
+    const response = await apiClient.get<ToolCallRow & { result?: string | null }>(
+      `/api/v1/threads/${threadId}/tool-calls/${toolCallId}`,
+      { params: includeResult ? { include_result: "true" } : undefined },
+    );
     return response.data;
   },
 

@@ -165,7 +165,9 @@ describe("HitlGateCard", () => {
 
   it("translates the deleted-agent error into a friendly message", () => {
     mockSendMessageState.isError = true;
-    mockSendMessageState.error = new Error("Agent not found: Agent config not found in store: data-gouv");
+    mockSendMessageState.error = new Error(
+      "Agent not found: Agent config not found in store: data-gouv",
+    );
     renderWithProviders(<HitlGateCard gate={singleGate} />);
 
     expect(screen.getByText(/no longer exists/i)).toBeInTheDocument();

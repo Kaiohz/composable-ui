@@ -104,12 +104,9 @@ function installMcpAdapter() {
 }
 
 const findReveal = () => requests.find((r) => /\/reveal$/.test(r.url));
-const findValidate = () =>
-  requests.find((r) => r.method === "post" && r.url.endsWith("/validate"));
+const findValidate = () => requests.find((r) => r.method === "post" && r.url.endsWith("/validate"));
 const findUpdate = () =>
-  requests.find(
-    (r) => r.method === "put" && r.url.startsWith("/api/v1/mcp/servers/"),
-  );
+  requests.find((r) => r.method === "put" && r.url.startsWith("/api/v1/mcp/servers/"));
 
 /**
  * A masked read projection WITHOUT `auth_mode` (M-3 rollout skew): the
@@ -124,9 +121,7 @@ function withoutAuthMode(server: RegisteredMcpServer): RegisteredMcpServer {
 /** BUG-003: accept the one-line confirm that gates a destructive mode switch. */
 async function confirmAuthModeSwitch(user: ReturnType<typeof userEvent.setup>) {
   const confirmDialog = await screen.findByRole("alertdialog");
-  await user.click(
-    within(confirmDialog).getByRole("button", { name: /switch mode/i }),
-  );
+  await user.click(within(confirmDialog).getByRole("button", { name: /switch mode/i }));
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
 }
 
@@ -223,9 +218,7 @@ describe("McpRegistryPage edit dialog (REQ-016 — no auto-reveal)", () => {
     // user_token mode exposes NO secret fields — the backend forwards the
     // connected user's credential automatically (REQ-006).
     expect(screen.queryByText(/^headers$/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: /authentication/i })).toHaveTextContent(
-      /oauth2/i,
-    );
+    expect(screen.getByRole("combobox", { name: /authentication/i })).toHaveTextContent(/oauth2/i);
 
     await user.click(screen.getByRole("button", { name: /save|create|submit/i }));
 
@@ -386,9 +379,7 @@ describe("McpRegistryPage edit dialog (REQ-016 — no auto-reveal)", () => {
     await user.click(await screen.findByRole("option", { name: /oauth2/i }));
 
     const confirmDialog = await screen.findByRole("alertdialog");
-    await user.click(
-      within(confirmDialog).getByRole("button", { name: /cancel/i }),
-    );
+    await user.click(within(confirmDialog).getByRole("button", { name: /cancel/i }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
 
     // The select kept the stored mode and saving leaves the stored credential
