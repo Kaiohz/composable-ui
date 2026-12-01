@@ -249,4 +249,42 @@ describe("useSendMessage", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["threads"] });
   });
+
+  it("invalidates the ['hitl-pending', threadId] projection on a decisions POST success", async () => {
+    const mockResponse = createMessage({
+      role: MessageRole.AI,
+      content: "Done",
+    });
+    vi.mocked(chatApi.sendMessage).mockResolvedValue(mockResponse);
+    const { wrapper, queryClient } = createWrapper();
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    const { result } = renderHook(() => useSendMessage("thread-123"), { wrapper });
+
+    act(() => {
+      result.current.mutate({ decisions: [{ tool_call_id: "tc-1", action: "approve" }] });
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["hitl-pending", "thread-123"] });
+  });
+
+  it("does NOT invalidate the pending-gates projection for a plain message POST", async () => {
+    const mockResponse = createMessage({
+      role: MessageRole.AI,
+      content: "Response",
+    });
+    vi.mocked(chatApi.sendMessage).mockResolvedValue(mockResponse);
+    const { wrapper, queryClient } = createWrapper();
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    const { result } = renderHook(() => useSendMessage("thread-123"), { wrapper });
+
+    act(() => {
+      result.current.mutate({ message: "Hello" });
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ["hitl-pending", "thread-123"] });
+  });
 });

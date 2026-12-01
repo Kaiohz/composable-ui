@@ -83,7 +83,11 @@ function messagesFromTurns(
   const out: Array<{ message: Message; events: TraceEvent[]; toolCallCount: number }> = [];
   for (const turn of turns) {
     if (turn.human_message) {
-      out.push({ message: turn.human_message, events: [], toolCallCount: turn.tool_call_count ?? 0 });
+      out.push({
+        message: turn.human_message,
+        events: [],
+        toolCallCount: turn.tool_call_count ?? 0,
+      });
     }
     if (turn.ai_message) {
       out.push({

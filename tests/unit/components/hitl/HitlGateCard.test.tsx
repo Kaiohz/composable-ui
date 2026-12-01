@@ -22,6 +22,7 @@ import { renderWithProviders } from "../../../utils/render";
 import HitlGateCard from "@/application/components/hitl/HitlGateCard";
 import { clearHitlResuming, markHitlResuming } from "@/application/stores/useHitlResumingStore";
 import type { HitlGate } from "@/domain/entities/chat/hitlGate";
+import type { ToolCallRow } from "@/domain/entities/chat/toolCall";
 
 const { mockSendMessageMutate, mockSendMessageState } = vi.hoisted(() => ({
   mockSendMessageMutate: vi.fn(),
@@ -39,6 +40,22 @@ vi.mock("@/application/hooks/chat/useSendMessage", () => ({
     isError: mockSendMessageState.isError,
     error: mockSendMessageState.error,
   }),
+}));
+
+// ─── Mocked usePendingHitl (projection gates read) ───────────────────────────
+// The card's decision ids must come from the projection endpoint whenever it
+// returns rows (subagent parks: the parked message only wraps the `task` call).
+// Default: resolved-empty projection → the gate.toolCalls fallback.
+const { mockPendingGatesState } = vi.hoisted(() => ({
+  mockPendingGatesState: {
+    data: [] as ToolCallRow[] | undefined,
+    isPending: false,
+    isError: false,
+  },
+}));
+
+vi.mock("@/application/hooks/chat/usePendingHitl", () => ({
+  usePendingHitl: () => mockPendingGatesState,
 }));
 
 const singleGate: HitlGate = {
@@ -72,6 +89,9 @@ describe("HitlGateCard", () => {
     mockSendMessageState.isError = false;
     mockSendMessageState.error = null;
     clearHitlResuming("thread-abc-123");
+    mockPendingGatesState.data = [];
+    mockPendingGatesState.isPending = false;
+    mockPendingGatesState.isError = false;
   });
 
   it("renders the agent name, gated tool names and the source badge", () => {
@@ -185,4 +205,88 @@ describe("HitlGateCard", () => {
 
     clearHitlResuming("thread-abc-123");
   });
+
+  // ─── Decision ids from the projection endpoint (subagent parks) ────────────
+  it("submits the projection ids when the endpoint returns pending gates", async () => {
+    const user = userEvent.setup();
+    // Subagent park: the gate (derived from the parked message) only wraps the
+    // `task` call; the projection holds the INNER pending gates.
+    const wrapperGate: HitlGate = {
+      ...singleGate,
+      toolCalls: [{ id: "call-wrapper-task", name: "task", args: { description: "x" } }],
+    };
+    mockPendingGatesState.data = [
+      projectionRow("call-inner-1", "delete_list", { list_id: "l-1" }),
+      projectionRow("call-inner-2", "delete_list", { list_id: "l-2" }),
+    ];
+
+    renderWithProviders(<HitlGateCard gate={wrapperGate} />);
+
+    await user.click(screen.getByRole("button", { name: /approve/i }));
+
+    const [payload] = mockSendMessageMutate.mock.calls[0];
+    expect(payload).toEqual({
+      decisions: [
+        { tool_call_id: "call-inner-1", action: "approve" },
+        { tool_call_id: "call-inner-2", action: "approve" },
+      ],
+    });
+  });
+
+  it("falls back to the gate tool calls when the projection has no rows (legacy park)", async () => {
+    const user = userEvent.setup();
+    mockPendingGatesState.data = [];
+
+    renderWithProviders(<HitlGateCard gate={multiGate} />);
+
+    await user.click(screen.getByRole("button", { name: /approve/i }));
+
+    const [payload] = mockSendMessageMutate.mock.calls[0];
+    expect(payload).toEqual({
+      decisions: [
+        { tool_call_id: "tc-a", action: "approve" },
+        { tool_call_id: "tc-b", action: "approve" },
+      ],
+    });
+  });
+
+  it("falls back to the gate tool calls when the projection read fails", async () => {
+    const user = userEvent.setup();
+    mockPendingGatesState.data = undefined;
+    mockPendingGatesState.isError = true;
+
+    renderWithProviders(<HitlGateCard gate={singleGate} />);
+
+    await user.click(screen.getByRole("button", { name: /approve/i }));
+
+    const [payload] = mockSendMessageMutate.mock.calls[0];
+    expect(payload).toEqual({ decisions: [{ tool_call_id: "tc-1", action: "approve" }] });
+  });
+
+  it("locks the card while the projection read is in flight", () => {
+    mockPendingGatesState.data = undefined;
+    mockPendingGatesState.isPending = true;
+
+    renderWithProviders(<HitlGateCard gate={singleGate} />);
+
+    expect(screen.getByRole("button", { name: /approve/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /reject/i })).toBeDisabled();
+  });
 });
+
+function projectionRow(id: string, name: string, args: Record<string, unknown>): ToolCallRow {
+  return {
+    id,
+    thread_id: "thread-abc-123",
+    turn_id: "turn-1",
+    name,
+    args,
+    status: "pending",
+    source: "campaign-launcher",
+    result_summary: null,
+    result_event_id: null,
+    error: null,
+    created_at: "2026-12-01T16:56:18Z",
+    decided_at: null,
+  };
+}

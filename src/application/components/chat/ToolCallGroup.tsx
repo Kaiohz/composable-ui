@@ -54,7 +54,9 @@ export default function ToolCallGroup({
   turnId,
   toolCallEvents,
   toolCallCount,
-  enabled = true,
+  // The hook consumes the enable flag on its own (open-state gated); the prop
+  // stays part of the public surface for callers that pass it explicitly.
+  enabled: _enabled = true,
 }: Readonly<ToolCallGroupProps>) {
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);

@@ -1,5 +1,6 @@
 import type { Thread } from "./thread";
 import type { ToolCall } from "./message";
+import type { ToolCallRow } from "./toolCall";
 import { MessageRole, MessageStatus } from "./message";
 import type { ThreadSource } from "./threadSource";
 
@@ -66,6 +67,32 @@ export function filterGatesWithExistingAgents(
   if (!agents) return [...gates];
   const knownAgents = new Set(agents.map((agent) => agent.name));
   return gates.filter((gate) => knownAgents.has(gate.agentName));
+}
+
+/**
+ * Map the projection's pending rows into panel-decidable tool calls — the
+ * id/name/args projection only (results are fetched by the detail surface).
+ */
+export function pendingRowsAsToolCalls(rows: readonly ToolCallRow[]): ToolCall[] {
+  return rows.map((row) => ({ id: row.id, name: row.name, args: row.args ?? {} }));
+}
+
+/**
+ * Pick the decision targets for a HITL surface.
+ *
+ * The projection rows WIN whenever they are present: they are the exact ids
+ * the backend's `_validate_resume_coverage` matches decisions against, and the
+ * only complete list for subagent parks (the parked message only wraps the
+ * `task` call). When the projection has no rows the parked message's own tool
+ * calls are the LEGACY fallback — a park predating the tool_calls table (the
+ * backend then skips its projection-based validation too) or a failed read.
+ */
+export function resolveGateToolCalls(
+  rows: readonly ToolCallRow[],
+  fallback: readonly ToolCall[],
+): ToolCall[] {
+  const resolved = pendingRowsAsToolCalls(rows);
+  return resolved.length > 0 ? resolved : [...fallback];
 }
 
 /**

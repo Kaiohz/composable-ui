@@ -5,8 +5,9 @@ import { Badge } from "@/application/components/ui/badge";
 import { Button } from "@/application/components/ui/button";
 import { Input } from "@/application/components/ui/input";
 import { useSendMessage } from "@/application/hooks/chat/useSendMessage";
+import { usePendingHitl } from "@/application/hooks/chat/usePendingHitl";
 import { useHitlResuming } from "@/application/stores/useHitlResumingStore";
-import { friendlyHitlError } from "@/domain/entities/chat/hitlGate";
+import { friendlyHitlError, resolveGateToolCalls } from "@/domain/entities/chat/hitlGate";
 import type { HitlDecisionInput } from "@/domain/entities/chat/chatRequest";
 import type { HitlGate } from "@/domain/entities/chat/hitlGate";
 
@@ -31,24 +32,32 @@ export default function HitlGateCard({ gate }: Readonly<HitlGateCardProps>) {
   const [isRejecting, setIsRejecting] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const sendMessage = useSendMessage(gate.threadId);
+  // Decision ids come from the projection ("subagent gates INCLUDED"); the
+  // gate's message-derived tool calls are the legacy fallback (no rows / read
+  // failure). Same contract as the chat's HITLReviewPanel.
+  const pendingGates = usePendingHitl(gate.threadId);
+  // The projection read holds the decisions too: the wrapper ids of a
+  // subagent park would always 409.
+  const isResolvingGates = pendingGates.data === undefined && !pendingGates.isError;
+  const gateToolCalls = resolveGateToolCalls(pendingGates.data ?? [], gate.toolCalls);
   // The decision POST holds until the whole resumed turn finishes (minutes):
   // the shared resuming mark keeps EVERY surface — this card, the chat panel,
   // a re-mounted card — locked against a second decision.
   const isResumingElsewhere = useHitlResuming(gate.threadId);
-  const isResuming = sendMessage.isPending || isResumingElsewhere;
+  const isResuming = sendMessage.isPending || isResumingElsewhere || isResolvingGates;
 
   function submitDecisions(decisions: HitlDecisionInput[]) {
     sendMessage.mutate({ decisions });
   }
 
   function handleApprove() {
-    submitDecisions(gate.toolCalls.map((tc) => ({ tool_call_id: tc.id, action: "approve" })));
+    submitDecisions(gateToolCalls.map((tc) => ({ tool_call_id: tc.id, action: "approve" })));
   }
 
   function handleConfirmReject() {
     const reason = rejectReason.trim();
     submitDecisions(
-      gate.toolCalls.map((tc) =>
+      gateToolCalls.map((tc) =>
         reason
           ? { tool_call_id: tc.id, action: "reject", reason }
           : { tool_call_id: tc.id, action: "reject" },
@@ -70,7 +79,7 @@ export default function HitlGateCard({ gate }: Readonly<HitlGateCardProps>) {
       </div>
 
       <div className="flex flex-col gap-1">
-        {gate.toolCalls.map((tc) => (
+        {gateToolCalls.map((tc) => (
           <div key={tc.id}>
             <div className="font-mono text-xs text-fg">{tc.name}</div>
             {isReviewing && tc.args && Object.keys(tc.args).length > 0 && (
@@ -122,16 +131,15 @@ export default function HitlGateCard({ gate }: Readonly<HitlGateCardProps>) {
       </div>
 
       {isResuming && (
-        <div
+        <output
           className="flex items-center gap-2 border-t border-border pt-3"
-          role="status"
           data-od-id="hitl-resuming"
         >
           <Loader2 className="h-3.5 w-3.5 animate-spin text-muted" aria-hidden="true" />
           <span className="font-body text-sm text-muted">
             Resuming thread… The decision is running — this can take a few minutes.
           </span>
-        </div>
+        </output>
       )}
 
       {isRejecting && (

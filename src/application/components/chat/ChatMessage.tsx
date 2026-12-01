@@ -257,8 +257,8 @@ function ChatMessageImpl({
             </div>
           </div>
 
-          {isAwaitingHitl && !!message.tool_calls?.length && !!threadId && isLast && (
-            <HITLReviewPanel toolCalls={message.tool_calls} threadId={threadId} />
+          {isAwaitingHitl && !!threadId && isLast && (
+            <HITLReviewPanel toolCalls={message.tool_calls ?? []} threadId={threadId} />
           )}
         </article>
       </div>

@@ -5,6 +5,7 @@ import { renderWithProviders } from "../../../utils/render";
 import HITLReviewPanel from "@/application/components/chat/HITLReviewPanel";
 import { clearHitlResuming, markHitlResuming } from "@/application/stores/useHitlResumingStore";
 import type { ToolCall } from "@/domain/entities/chat/message";
+import type { ToolCallRow } from "@/domain/entities/chat/toolCall";
 
 // ─── Mocked useSendMessage (component-level interaction tests) ──────────────
 // The component test mocks useSendMessage to control the mutate fn and to
@@ -28,6 +29,25 @@ vi.mock("@/application/hooks/chat/useSendMessage", () => ({
     isError: mockSendMessageState.isError,
     error: mockSendMessageState.error,
   }),
+}));
+
+// ─── Mocked usePendingHitl (projection gates read) ───────────────────────────
+// Decision ids MUST come from the projection endpoint ("subagent gates
+// INCLUDED") whenever it returns pending rows — the parked ai_message only
+// carries the wrapper `task` call when the gate fired inside a subagent.
+// Default: resolved-empty projection → the legacy message.tool_calls fallback.
+const { mockPendingGatesState } = vi.hoisted(() => {
+  return {
+    mockPendingGatesState: {
+      data: [] as ToolCallRow[] | undefined,
+      isPending: false,
+      isError: false,
+    },
+  };
+});
+
+vi.mock("@/application/hooks/chat/usePendingHitl", () => ({
+  usePendingHitl: () => mockPendingGatesState,
 }));
 
 // ─── Contract (direct apply — no Submit button) ──────────────────────────────
@@ -69,6 +89,9 @@ describe("HITLReviewPanel", () => {
     mockSendMessageMutate.mockClear();
     resetMockState();
     clearHitlResuming("thread-123");
+    mockPendingGatesState.data = [];
+    mockPendingGatesState.isPending = false;
+    mockPendingGatesState.isError = false;
   });
 
   // ─── Multi-tool-call rendering ─────────────────────────────────────────────
@@ -251,4 +274,102 @@ describe("HITLReviewPanel", () => {
 
     clearHitlResuming("thread-123");
   });
+
+  // ─── Decision ids from the projection endpoint (subagent parks) ────────────
+  // Subagent park contract: the parked ai_message carries only the wrapper
+  // `task` call, while the projection holds the INNER pending gates. The
+  // endpoint rows win — the wrapper id must never be sent to the backend.
+  const wrapperOnlyToolCalls: ToolCall[] = [
+    { id: "call-wrapper-task", name: "task", args: { description: "DELETE the 3 lists" } },
+  ];
+
+  it("decides on the projection ids when the endpoint returns pending gates", async () => {
+    const user = userEvent.setup();
+    mockPendingGatesState.data = [
+      projectionRow("call-inner-1", "delete_list", { list_id: "l-1" }),
+      projectionRow("call-inner-2", "delete_list", { list_id: "l-2" }),
+    ];
+
+    renderWithProviders(<HITLReviewPanel toolCalls={wrapperOnlyToolCalls} threadId="thread-123" />);
+
+    // The gated calls visible to the owner are the PROJECTION rows.
+    await user.click(screen.getByRole("button", { name: /review data/i }));
+    expect(screen.getAllByText("delete_list").length).toBeGreaterThan(0);
+
+    const approveButtons = screen.getAllByRole("button", { name: /approve delete_list/i });
+    await user.click(approveButtons[0]);
+    await user.click(approveButtons[1]);
+
+    expect(mockSendMessageMutate).toHaveBeenCalledWith({
+      decisions: [
+        { tool_call_id: "call-inner-1", action: "approve" },
+        { tool_call_id: "call-inner-2", action: "approve" },
+      ],
+    });
+    expect(mockSendMessageMutate).not.toHaveBeenCalledWith({
+      decisions: expect.arrayContaining([
+        expect.objectContaining({ tool_call_id: "call-wrapper-task" }),
+      ]),
+    });
+  });
+
+  it("falls back to the parked message tool calls when the projection has no rows (legacy park)", async () => {
+    const user = userEvent.setup();
+    mockPendingGatesState.data = [];
+
+    renderWithProviders(<HITLReviewPanel toolCalls={singleToolCall} threadId="thread-123" />);
+
+    await user.click(screen.getByRole("button", { name: /review data/i }));
+    await user.click(screen.getByRole("button", { name: /approve/i }));
+
+    expect(mockSendMessageMutate).toHaveBeenCalledWith({
+      decisions: [{ tool_call_id: "tc-1", action: "approve" }],
+    });
+  });
+
+  it("falls back to the parked message tool calls when the projection read fails", async () => {
+    const user = userEvent.setup();
+    mockPendingGatesState.data = undefined;
+    mockPendingGatesState.isError = true;
+
+    renderWithProviders(<HITLReviewPanel toolCalls={singleToolCall} threadId="thread-123" />);
+
+    await user.click(screen.getByRole("button", { name: /review data/i }));
+    await user.click(screen.getByRole("button", { name: /approve/i }));
+
+    expect(mockSendMessageMutate).toHaveBeenCalledWith({
+      decisions: [{ tool_call_id: "tc-1", action: "approve" }],
+    });
+  });
+
+  it("locks the decisions while the projection read is in flight", async () => {
+    const user = userEvent.setup();
+    mockPendingGatesState.data = undefined;
+    mockPendingGatesState.isPending = true;
+
+    renderWithProviders(<HITLReviewPanel toolCalls={singleToolCall} threadId="thread-123" />);
+
+    await user.click(screen.getByRole("button", { name: /review data/i }));
+    // Buttons wait for the definitive ids — no decision may leave the panel
+    // before the projection read settles.
+    expect(screen.getByRole("button", { name: /approve/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /reject/i })).toBeDisabled();
+  });
 });
+
+function projectionRow(id: string, name: string, args: Record<string, unknown>): ToolCallRow {
+  return {
+    id,
+    thread_id: "thread-123",
+    turn_id: "turn-1",
+    name,
+    args,
+    status: "pending",
+    source: "campaign-launcher",
+    result_summary: null,
+    result_event_id: null,
+    error: null,
+    created_at: "2026-12-01T16:56:18Z",
+    decided_at: null,
+  };
+}
