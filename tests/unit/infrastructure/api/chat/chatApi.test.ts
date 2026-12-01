@@ -88,7 +88,9 @@ describe("chatApi", () => {
 
       const result = await chatApi.getThreadHistory("thread-123");
 
-      expect(apiClient.get).toHaveBeenCalledWith("/api/v1/threads/thread-123/history");
+      expect(apiClient.get).toHaveBeenCalledWith("/api/v1/threads/thread-123/history", {
+        timeout: 120000,
+      });
       expect(result).toEqual(history);
     });
   });
