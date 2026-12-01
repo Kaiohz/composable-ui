@@ -265,6 +265,20 @@ describe("HITLReviewPanel", () => {
     expect(screen.getByText(/already decided/i)).toBeInTheDocument();
   });
 
+  it("translates the decided-gates replay 409 into a friendly message", () => {
+    mockSendMessageState.isError = true;
+    mockSendMessageState.error = new Error(
+      "Thread b138e01a-9355-404a-ba53-e7b9b88d0550: none of the tool calls are pending a decision (already decided, or the park predates the tool_calls table).",
+    );
+
+    renderWithProviders(<HITLReviewPanel toolCalls={singleToolCall} threadId="thread-123" />);
+
+    // The owner's action WAS recorded server-side — the click raced a running
+    // resume (e.g. after a reload, which drops the in-memory resuming lock).
+    expect(screen.getByText(/your action was recorded/i)).toBeInTheDocument();
+    expect(screen.queryByText(/none of the tool calls/)).not.toBeInTheDocument();
+  });
+
   it("shows the resuming state while a decision from another surface is in flight", () => {
     markHitlResuming("thread-123");
 
