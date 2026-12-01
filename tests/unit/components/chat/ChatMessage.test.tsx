@@ -14,6 +14,12 @@ function hitlPanel(container: HTMLElement): Element | null {
   return container.querySelector('[data-od-id="hitl-panel"]');
 }
 
+// The panel reads the pending-gates projection; the card-driven surfaces keep
+// their own specs. Default: resolved-empty projection → legacy fallback.
+vi.mock("@/application/hooks/chat/usePendingHitl", () => ({
+  usePendingHitl: () => ({ data: [], isPending: false, isError: false }),
+}));
+
 describe("ChatMessage", () => {
   it("renders AI message with agent name and content", () => {
     const message = createMessage({
@@ -208,6 +214,25 @@ describe("ChatMessage", () => {
     );
 
     expect(hitlPanel(container)).toBeNull();
+  });
+
+  // Contract update (hitl-gate-id-mismatch): the panel is projection-driven —
+  // a subagent park may hold NO tool_calls on the root message while the
+  // pending-gates endpoint still carries the inner gates. Render the panel
+  // whenever the thread is parked awaiting_hitl.
+  it("renders the HITL panel for a parked message with no tool_calls", () => {
+    const message = createMessage({
+      role: MessageRole.AI,
+      content: "Needs review",
+      status: MessageStatus.AWAITING_HITL,
+      tool_calls: null,
+    });
+
+    const { container } = renderWithProviders(
+      <ChatMessage message={message} agentName="test-agent" threadId="t1" isLast={true} />,
+    );
+
+    expect(hitlPanel(container)).not.toBeNull();
   });
 
   // ─── HITL refactor: HITL_DECISION badges in the timeline ──────────────────

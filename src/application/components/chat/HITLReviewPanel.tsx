@@ -1,11 +1,12 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { AlertTriangle, Check, Loader2, X } from "lucide-react";
 import { Badge } from "@/application/components/ui/badge";
 import { Button } from "@/application/components/ui/button";
 import { Input } from "@/application/components/ui/input";
 import { useSendMessage } from "@/application/hooks/chat/useSendMessage";
+import { usePendingHitl } from "@/application/hooks/chat/usePendingHitl";
 import { useHitlResuming } from "@/application/stores/useHitlResumingStore";
-import { friendlyHitlError } from "@/domain/entities/chat/hitlGate";
+import { friendlyHitlError, resolveGateToolCalls } from "@/domain/entities/chat/hitlGate";
 import type { ToolCall } from "@/domain/entities/chat/message";
 import type { HitlDecisionInput } from "@/domain/entities/chat/chatRequest";
 
@@ -114,10 +115,21 @@ export default function HITLReviewPanel({ toolCalls, threadId }: Readonly<HITLRe
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const sendMessage = useSendMessage(threadId);
+  // Decision ids come from the projection ("subagent gates INCLUDED") — the
+  // parked message's tool_calls are the legacy fallback (no rows / read
+  // failure), never the source when the endpoint answers.
+  const pendingGates = usePendingHitl(threadId);
+  const gateToolCalls = useMemo(
+    () => resolveGateToolCalls(pendingGates.data ?? [], toolCalls),
+    [pendingGates.data, toolCalls],
+  );
   // Shared across surfaces: while a decision POST for this thread is in
   // flight anywhere (the /hitl inbox card included), lock this panel too.
   const isResumingElsewhere = useHitlResuming(threadId);
-  const isResuming = sendMessage.isPending || isResumingElsewhere;
+  // The panel also waits for the projection read: deciding on the wrapper ids
+  // while the definitive gate list is still loading would always 409.
+  const isResolvingGates = pendingGates.data === undefined && !pendingGates.isError;
+  const isResuming = sendMessage.isPending || isResumingElsewhere || isResolvingGates;
   // Canonical record — refs avoid the stale-closure lost-update hazard when
   // decisions are recorded across several handlers in one render cycle.
   const decisionsRef = useRef<Record<string, DecisionAction>>({});
@@ -149,8 +161,8 @@ export default function HITLReviewPanel({ toolCalls, threadId }: Readonly<HITLRe
     setDecisions(decisionsRef.current);
     // Auto-send the full payload as soon as every pending tool call carries
     // a recorded decision (single call included).
-    if (toolCalls.length > 0 && toolCalls.every((tc) => decisionsRef.current[tc.id])) {
-      submitDecisions(toolCalls.map((tc) => buildDecision(tc.id, decisionsRef.current[tc.id])));
+    if (gateToolCalls.length > 0 && gateToolCalls.every((tc) => decisionsRef.current[tc.id])) {
+      submitDecisions(gateToolCalls.map((tc) => buildDecision(tc.id, decisionsRef.current[tc.id])));
     }
   }
 
@@ -175,7 +187,7 @@ export default function HITLReviewPanel({ toolCalls, threadId }: Readonly<HITLRe
     setRejectingId(null);
   }
 
-  const hasToolCalls = toolCalls.length > 0;
+  const hasToolCalls = gateToolCalls.length > 0;
 
   return (
     <div data-od-id="hitl-panel" className="mt-2 border border-warn bg-bg">
@@ -193,7 +205,7 @@ export default function HITLReviewPanel({ toolCalls, threadId }: Readonly<HITLRe
 
       {hasToolCalls && isReviewing && (
         <>
-          {toolCalls.map((tc) => (
+          {gateToolCalls.map((tc) => (
             <ToolDecisionRow
               key={tc.id}
               toolCall={tc}
@@ -211,7 +223,7 @@ export default function HITLReviewPanel({ toolCalls, threadId }: Readonly<HITLRe
       )}
       {hasToolCalls && !isReviewing && (
         <div className="border-t border-border px-3 py-2">
-          {toolCalls.map((tc) => (
+          {gateToolCalls.map((tc) => (
             <div key={tc.id} className="font-mono text-xs text-fg">
               {tc.name}
             </div>
@@ -225,16 +237,15 @@ export default function HITLReviewPanel({ toolCalls, threadId }: Readonly<HITLRe
       )}
 
       {isResuming && (
-        <div
+        <output
           className="flex items-center gap-2 border-t border-border p-3"
-          role="status"
           data-od-id="hitl-resuming"
         >
           <Loader2 className="h-3.5 w-3.5 animate-spin text-muted" aria-hidden="true" />
           <span className="font-body text-sm text-muted">
             Resuming thread… The decision is running — this can take a few minutes.
           </span>
-        </div>
+        </output>
       )}
 
       {sendMessage.isError && sendMessage.error && (
