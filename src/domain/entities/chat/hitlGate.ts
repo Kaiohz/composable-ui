@@ -107,6 +107,11 @@ export function friendlyHitlError(message: string): string {
     return "This gate was already decided — the thread is resuming or finished. It will clear on the next refresh.";
   }
   if (
+    /none of the tool calls are pending a decision/i.test(message)
+  ) {
+    return "This gate was already decided (your action was recorded) — the thread is resuming or finished. The panel will clear on the next refresh.";
+  }
+  if (
     /unknown tool_call_id/i.test(message) ||
     /missing decision for .* interrupted tool call/i.test(message)
   ) {
