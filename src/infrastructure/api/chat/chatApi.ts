@@ -58,7 +58,11 @@ export const chatApi: IChatPort = {
   },
 
   async getThreadHistory(threadId: string): Promise<ThreadHistory> {
-    const response = await apiClient.get<ThreadHistory>(`/api/v1/threads/${threadId}/history`);
+    // Legacy big-thread histories hydrate ~36k events server-side and can
+    // exceed the default 30s — history reads get a dedicated, longer window.
+    const response = await apiClient.get<ThreadHistory>(`/api/v1/threads/${threadId}/history`, {
+      timeout: 120000,
+    });
     return response.data;
   },
 
