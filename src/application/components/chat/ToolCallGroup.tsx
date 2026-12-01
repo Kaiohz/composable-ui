@@ -12,8 +12,13 @@ import { useToolCallDetail } from "@/application/hooks/chat/useToolCallDetail";
 interface ToolCallGroupProps {
   threadId?: string;
   turnId?: string | null;
-  /** The turn's TOOL_CALL events (announcement order) — they carry the count. */
+  /** The turn's TOOL_CALL events (announcement order) — the legacy/stream
+   * fallback for the badge count. */
   toolCallEvents: TraceEvent[];
+  /** The turn's announced count (the light DTO badge) — wins over the events. */
+  toolCallCount?: number;
+  /** Whether the lazy rows fetch may run (default: expand fetches). */
+  enabled?: boolean;
 }
 
 const STATUS_TEXT: Record<string, string> = {
@@ -36,22 +41,31 @@ function statusRowClass(status: ToolCallRowStatus | undefined): string {
 /**
  * The grouped tool display for a historical turn (spec feat-hitl-tool-calls):
  *
- * 1. one collapsed "Tools (N)" row per turn;
+ * 1. one collapsed "Tools (N)" row per turn (N = the DTO badge, or the
+ *    timeline announcements as fallback);
  * 2. expanding it fetches the light tool_call rows lazily (level 2);
  * 3. clicking a row fetches its FULL result lazily (level 3).
  *
  * Degradations: without a threadId the pre-existing badges render inline;
  * a failed fetch falls back to the timeline-derived badges too.
  */
-export default function ToolCallGroup({ threadId, turnId, toolCallEvents }: ToolCallGroupProps) {
+export default function ToolCallGroup({
+  threadId,
+  turnId,
+  toolCallEvents,
+  toolCallCount,
+  enabled = true,
+}: Readonly<ToolCallGroupProps>) {
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const rows = useToolCalls(open && threadId ? threadId : undefined, turnId);
-  const detail = useToolCallDetail(threadId, open ? selectedId : null);
-
   const fallbackCalls = useMemo(() => toolCallEvents.filter((ev) => ev.name), [toolCallEvents]);
-  const count = fallbackCalls.length;
+  // The DTO badge (light history contract) wins; timeline announcements are
+  // the fallback (streamed/legacy payloads).
+  const count = toolCallCount ?? fallbackCalls.length;
+  const threadCallFetchable = Boolean(threadId) && count > 0;
+  const rows = useToolCalls(open && threadCallFetchable ? threadId : undefined, turnId);
+  const detail = useToolCallDetail(threadId, open ? selectedId : null);
 
   if (count === 0) return null;
 

@@ -21,6 +21,8 @@ interface ChatMessageProps {
   agentName: string;
   threadId?: string;
   events?: TraceEvent[];
+  /** The turn's announced tool-call count (the Tools(N) badge). */
+  toolCallCount?: number;
   isLast?: boolean;
   /** False = do NOT replay the enter animation (refetch remounts). */
   animate?: boolean;
@@ -100,6 +102,7 @@ function ChatMessageImpl({
   agentName,
   threadId,
   events,
+  toolCallCount = 0,
   isLast,
   animate = true,
   expandThinking = false,
@@ -121,7 +124,9 @@ function ChatMessageImpl({
     () => (events ? events.filter((e) => e.type === TraceEventType.HITL_DECISION) : []),
     [events],
   );
-  const hasParentTools = parentToolCalls.length > 0;
+  // The turn's tool-call count: the DTO badge (light history contract), the
+  // timeline announcements as the fallback (legacy payloads/streamed turns).
+  const hasParentTools = toolCallCount > 0 || parentToolCalls.length > 0;
   // History attachments (REQ-070): stored images are resolved from the
   // LangGraph store (REQ-027); documents render as plain metadata chips.
   const resolvedImages = useStoredAttachmentImages(threadId, message.attachments);
@@ -233,6 +238,7 @@ function ChatMessageImpl({
                   threadId={threadId}
                   turnId={message.turn_id}
                   toolCallEvents={parentToolCalls}
+                  toolCallCount={toolCallCount}
                 />
               )}
               {/* Results NOT already surfaced by the collapsed group stay

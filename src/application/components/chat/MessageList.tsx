@@ -77,14 +77,20 @@ function streamingParentTools(events: TraceEvent[]): {
   return { toolCalls, toolResults };
 }
 
-function messagesFromTurns(turns: Turn[]): Array<{ message: Message; events: TraceEvent[] }> {
-  const out: Array<{ message: Message; events: TraceEvent[] }> = [];
+function messagesFromTurns(
+  turns: Turn[],
+): Array<{ message: Message; events: TraceEvent[]; toolCallCount: number }> {
+  const out: Array<{ message: Message; events: TraceEvent[]; toolCallCount: number }> = [];
   for (const turn of turns) {
     if (turn.human_message) {
-      out.push({ message: turn.human_message, events: [] });
+      out.push({ message: turn.human_message, events: [], toolCallCount: turn.tool_call_count ?? 0 });
     }
     if (turn.ai_message) {
-      out.push({ message: turn.ai_message, events: turn.events });
+      out.push({
+        message: turn.ai_message,
+        events: turn.events,
+        toolCallCount: turn.tool_call_count ?? 0,
+      });
     }
   }
   return out;
@@ -259,6 +265,7 @@ export default function MessageList({
                 agentName={agentName}
                 threadId={threadId}
                 events={entry.events}
+                toolCallCount={entry.toolCallCount}
                 isLast={isLastAi}
                 expandThinking={isLastAi}
                 animate={!isHandoffCommit || !isLastAi}

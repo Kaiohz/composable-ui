@@ -26,6 +26,9 @@ export interface Turn {
   human_message: import("./message").Message | null;
   ai_message: import("./message").Message | null;
   events: TraceEvent[];
+  /** Announced tool calls of the turn — the Tools(N) badge; the rows come
+   * from the /tool-calls endpoints (the envelopes are not in the payload). */
+  tool_call_count?: number;
 }
 
 export interface ThreadHistory {
